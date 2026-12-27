@@ -1390,6 +1390,71 @@ extension Roaring64Bitmap {
     }
 }
 
+/////////////////////////////////////////////////////////////////////////////
+///              INPLACE OPERATIONS WITH A SERIALIZED BITMAP              ///
+/////////////////////////////////////////////////////////////////////////////
+
+extension Roaring64Bitmap {
+    ///
+    /// Inplace union with a bitmap in the portable format, read directly from
+    /// `bytes` (`[UInt8]`, `Data`, `UnsafeRawBufferPointer`...) instead of being
+    /// deserialized first. The bytes need no alignment and are not retained.
+    ///
+    /// Returns how many bytes were read, which is less than the size of `bytes`
+    /// when other data follows the bitmap. Returns nil if `bytes` do not start
+    /// with a valid bitmap: this bitmap is then unchanged. The bytes may come from
+    /// an untrusted source: their whole content is validated first, so there is no
+    /// need for `internalValidate()`.
+    ///
+    /// This bitmap must not be a read-only one, made by `frozenView(bytes:)` or
+    /// `portableDeserializeFrozen(bytes:)`.
+    ///
+    @inlinable
+    public func formUnion<Bytes: ContiguousBytes>(portableBytes bytes: Bytes) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_or_inplace) }
+    }
+
+    ///
+    /// Inplace intersection with a bitmap in the portable format, read directly
+    /// from `bytes`. The accepted bytes and the result are those of
+    /// `formUnion(portableBytes:)`.
+    ///
+    @inlinable
+    public func formIntersection<Bytes: ContiguousBytes>(portableBytes bytes: Bytes) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_and_inplace) }
+    }
+
+    ///
+    /// Inplace difference with a bitmap in the portable format, read directly
+    /// from `bytes`. The accepted bytes and the result are those of
+    /// `formUnion(portableBytes:)`.
+    ///
+    @inlinable
+    public func subtract<Bytes: ContiguousBytes>(portableBytes bytes: Bytes) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_andnot_inplace) }
+    }
+
+    ///
+    /// Inplace symmetric difference with a bitmap in the portable format, read
+    /// directly from `bytes`. The accepted bytes and the result are those of
+    /// `formUnion(portableBytes:)`.
+    ///
+    @inlinable
+    public func formSymmetricDifference<Bytes: ContiguousBytes>(portableBytes bytes: Bytes) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_xor_inplace) }
+    }
+
+    @inlinable
+    func combine(
+        portableBytes bytes: UnsafeRawBufferPointer,
+        _ operation: (OpaquePointer?, UnsafePointer<CChar>?, size_t) -> size_t
+    ) -> size_t? {
+        guard let base = bytes.baseAddress else { return nil }
+        let read = operation(self.ptr, base.assumingMemoryBound(to: CChar.self), bytes.count)
+        return read == 0 ? nil : read
+    }
+}
+
 #if compiler(>=6.2)
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1427,6 +1492,48 @@ extension Roaring64Bitmap {
             initializedCount += croaring.roaring64_bitmap_portable_serialize(
                 self.ptr, (bytes.baseAddress! + initializedCount).assumingMemoryBound(to: CChar.self))
         }
+    }
+
+    ///
+    /// Inplace union with the portable bitmap in `bytes`, read in place. Returns
+    /// how many bytes were read, or nil, leaving this bitmap unchanged, if `bytes`
+    /// do not start with a valid bitmap. Safe on bytes from an untrusted source.
+    ///
+    @inlinable
+    public func formUnion(portableBytes bytes: RawSpan) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_or_inplace) }
+    }
+
+    ///
+    /// Inplace intersection with the portable bitmap in `bytes`, read in
+    /// place. Returns how many bytes were read, or nil, leaving this bitmap
+    /// unchanged, if `bytes` do not start with a valid bitmap. Safe on bytes from
+    /// an untrusted source.
+    ///
+    @inlinable
+    public func formIntersection(portableBytes bytes: RawSpan) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_and_inplace) }
+    }
+
+    ///
+    /// Inplace difference with the portable bitmap in `bytes`, read in place. Returns
+    /// how many bytes were read, or nil, leaving this bitmap unchanged, if `bytes`
+    /// do not start with a valid bitmap. Safe on bytes from an untrusted source.
+    ///
+    @inlinable
+    public func subtract(portableBytes bytes: RawSpan) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_andnot_inplace) }
+    }
+
+    ///
+    /// Inplace symmetric difference with the portable bitmap in `bytes`, read in
+    /// place. Returns how many bytes were read, or nil, leaving this bitmap
+    /// unchanged, if `bytes` do not start with a valid bitmap. Safe on bytes from
+    /// an untrusted source.
+    ///
+    @inlinable
+    public func formSymmetricDifference(portableBytes bytes: RawSpan) -> size_t? {
+        return bytes.withUnsafeBytes { combine(portableBytes: $0, croaring.roaring64_bitmap_portable_xor_inplace) }
     }
 
     ///
