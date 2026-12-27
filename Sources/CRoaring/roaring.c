@@ -1,5 +1,5 @@
 // !!! DO NOT EDIT - THIS IS AN AUTO-GENERATED FILE !!!
-// Created by amalgamation.sh on 2026-12-27T20:07:16Z
+// Created by amalgamation.sh on 2026-12-27T21:49:20Z
 
 /*
  * The CRoaring project is under a dual license (Apache/MIT).
@@ -10607,6 +10607,7 @@ bool container_iterator_skip(const container_t *c, uint8_t typecode,
     return has_value;
 }
 
+CROARING_ALLOW_UNALIGNED
 bool container_iterator_skip_backward(const container_t *c, uint8_t typecode,
                                       roaring_container_iterator_t *it,
                                       uint32_t skip_count,
@@ -10710,6 +10711,7 @@ bool container_iterator_skip_backward(const container_t *c, uint8_t typecode,
     return has_value;
 }
 
+CROARING_ALLOW_UNALIGNED
 uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
                                          roaring_container_iterator_t *it,
                                          uint16_t *value, bool *has_more) {
@@ -10794,6 +10796,7 @@ uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
     }
 }
 
+CROARING_ALLOW_UNALIGNED
 uint16_t container_iterator_find_run_start(const container_t *c,
                                            uint8_t typecode,
                                            roaring_container_iterator_t *it,
@@ -15352,16 +15355,6 @@ static inline void add_bulk_impl(roaring_bitmap_t *r,
         // no need to seek the container, it is at hand
         // because we already have the container at hand, we can do the
         // insertion directly, bypassing the roaring_bitmap_add call
-        //
-        // contains_bulk caches a shared wrapper. container_add releases that
-        // wrapper, so unshare it first and keep the container this bitmap owns.
-        if (context->typecode == SHARED_CONTAINER_TYPE) {
-            ra_unshare_container_at_index(&r->high_low_container,
-                                          (uint16_t)context->idx);
-            context->container = ra_get_container_at_index(
-                &r->high_low_container, (uint16_t)context->idx,
-                &context->typecode);
-        }
         uint8_t new_typecode;
         container_t *container2 = container_add(
             context->container, val & 0xFFFF, context->typecode, &new_typecode);
@@ -15403,6 +15396,17 @@ void roaring_bitmap_add_many(roaring_bitmap_t *r, size_t n_args,
 
 void roaring_bitmap_add_bulk(roaring_bitmap_t *r,
                              roaring_bulk_context_t *context, uint32_t val) {
+    // contains_bulk caches a shared wrapper. container_add releases that
+    // wrapper, so unshare it first and keep the container this bitmap owns.
+    // This is not in add_bulk_impl because roaring_bitmap_add_many never caches
+    // a shared wrapper, and the additional code makes it slower.
+    if (context->container != NULL && context->key == (uint16_t)(val >> 16) &&
+        context->typecode == SHARED_CONTAINER_TYPE) {
+        ra_unshare_container_at_index(&r->high_low_container,
+                                      (uint16_t)context->idx);
+        context->container = ra_get_container_at_index(
+            &r->high_low_container, (uint16_t)context->idx, &context->typecode);
+    }
     add_bulk_impl(r, context, val);
 }
 
@@ -23002,7 +23006,7 @@ bool roaring64_iterator_advance(roaring64_iterator_t *it) {
             if (++wi >= BITSET_CONTAINER_SIZE_IN_WORDS) {
                 return roaring64_iterator_next_leaf(it);
             }
-            word = it->fast_words[wi];
+            word = croaring_loadu_u64(it->fast_words + wi);
             it->fast_wordindex = wi;
         }
         uint32_t index = wi * 64 + (uint32_t)roaring_trailing_zeroes(word);
