@@ -119,6 +119,21 @@ let common = bitmap & other
 let widened = Roaring64Bitmap(RoaringBitmap([1, 2, 3]))
 ```
 
+### Operations with a serialized bitmap
+
+`formUnion`, `formIntersection`, `subtract` and `formSymmetricDifference` also accept a bitmap in the portable format, in 32 and 64 bits. They read it directly from the bytes (`[UInt8]`, `Data`, `UnsafeRawBufferPointer`...), without deserializing it first:
+
+```swift
+let bytes = other.portableSerialize()
+
+// Returns the number of bytes read; nil, leaving the bitmap unchanged, if the bytes are not a valid bitmap
+guard bitmap.formUnion(portableBytes: bytes) != nil else {
+    fatalError("not a bitmap")
+}
+```
+
+The whole content is validated first, so the bytes may come from an untrusted source.
+
 ### RawSpan
 
 With Swift 6.2 or later, both bitmap types read the portable format from a [`RawSpan`](https://www.swift.org/blog/swift-6.2-released/#safe-systems-programming) and write it to an `OutputRawSpan`, so serialized bytes are read where they are instead of being copied into an array first:
@@ -131,6 +146,9 @@ let copy = RoaringBitmap(portableBytes: bytes.span.bytes)
 
 // Query the bytes in place, without deserializing
 let found = RoaringBitmap.withPortableView(of: bytes.span.bytes) { $0.contains(42) }
+
+// Combine with the bytes in place, without deserializing
+let read = bitmap.formUnion(portableBytes: bytes.span.bytes)
 ```
 
 ### Development

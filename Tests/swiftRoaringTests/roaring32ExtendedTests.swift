@@ -262,6 +262,16 @@ class roaring32ExtendedTests: XCTestCase {
         XCTAssertEqual(top.toBitsetWords(firstWord: 1 << 26 - 1, count: 1), [1 << 63])
     }
 
+    func testFromBitsetWords() {
+        let a: RoaringBitmap = [0, 63, 64, 1_000_000]
+        a.add(UInt64(200_000)..<UInt64(300_000))
+        XCTAssertEqual(a.toBitsetWords().flatMap { RoaringBitmap(bitsetWords: $0) }, a)
+
+        XCTAssertEqual(RoaringBitmap(bitsetWords: [1, 1 << 63])?.toArray(), [0, 127])
+        XCTAssertEqual(RoaringBitmap(bitsetWords: [])?.isEmpty, true)
+        XCTAssertEqual(RoaringBitmap(bitsetWords: [0, 0])?.isEmpty, true)
+    }
+
     func testDeserializeSafe() {
         let a = RoaringBitmap(range: 0..<100, step: 3)
         var buffer = [Int8](repeating: 0, count: a.sizeInBytes())
